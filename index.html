@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>霧ヶ峰 鹿被害対策フィールドマップ & ホワイトボード</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- トップヘッダー / ツールバー -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">🦌</div>
+      <div>
+        <h1>霧ヶ峰 フィールド対策ボード</h1>
+        <p class="subtitle">忌避剤配置・鹿動線ディスカッションシステム</p>
+      </div>
+    </div>
+
+    <div class="mode-toolbar" role="toolbar" aria-label="操作ツール">
+      <button class="tool-btn active" data-tool="select" title="マップ移動・ピン移動">
+        <span class="icon">✋</span>
+        <span class="label">移動・選択</span>
+      </button>
+      <div class="divider"></div>
+      <button class="tool-btn" data-tool="pin-sound" title="音ピンを配置">
+        <span class="icon">🔊</span>
+        <span class="label">音</span>
+      </button>
+      <button class="tool-btn" data-tool="pin-smell" title="においピンを配置">
+        <span class="icon">🧪</span>
+        <span class="label">におい</span>
+      </button>
+      <button class="tool-btn" data-tool="pin-light" title="超音波ピンを配置">
+        <span class="icon">📡</span>
+        <span class="label">超音波</span>
+      </button>
+      <button class="tool-btn" data-tool="pin-damage" title="鹿の被害・目撃ピン（ドラッグで目撃範囲を調整）を配置">
+        <span class="icon">🦌</span>
+        <span class="label">被害・目撃</span>
+      </button>
+      <button class="tool-btn" data-tool="pin-camera" title="監視・トレイルカメラを配置">
+        <span class="icon">📷</span>
+        <span class="label">カメラ</span>
+      </button>
+      <div class="divider"></div>
+      <button class="tool-btn" data-tool="arrow-deer" title="ドラッグして鹿の動線矢印を描画">
+        <span class="icon">↗️</span>
+        <span class="label">鹿の動線(赤矢印)</span>
+      </button>
+      <button class="tool-btn" data-tool="arrow-action" title="ドラッグして矢印を描画">
+        <span class="icon">➡️</span>
+        <span class="label">矢印</span>
+      </button>
+      <button class="tool-btn" data-tool="note" title="クリックしてテキストメモ付箋を配置">
+        <span class="icon">📝</span>
+        <span class="label">付箋メモ</span>
+      </button>
+    </div>
+
+    <div class="header-actions">
+      <label class="toggle-pill" title="チェックするとカメラピンのみを表示し、他のピン・矢印を隠します">
+        <input type="checkbox" id="toggleCameraOnly">
+        <span>📷 カメラのみ表示</span>
+      </label>
+      <label class="toggle-pill" title="「リフト乗り場」などの施設名・場所詳細表示をON/OFFします">
+        <input type="checkbox" id="togglePlaceNames" checked>
+        <span>場所名表示</span>
+      </label>
+      <label class="toggle-pill" title="においや鹿の目撃範囲サークルを表示/非表示にします">
+        <input type="checkbox" id="toggleRadius" checked>
+        <span>範囲表示</span>
+      </label>
+      <button id="btnExportPng" class="action-btn primary-action" title="現在のマップをPNG画像として保存">🖼️ PNG保存</button>
+      <button id="btnExport" class="action-btn" title="現在の配置データをJSON保存">💾 JSON保存</button>
+      <button id="btnImport" class="action-btn" title="保存したJSONを読み込み">📂 読込</button>
+      <input type="file" id="fileImport" accept=".json" style="display:none">
+      <button id="btnDeleteSelected" class="action-btn" title="選択中のアイテムを削除 (Deleteキー)" style="display:none;">🗑️ 選択削除</button>
+      <button id="btnClearItems" class="action-btn danger" title="追加したピン・矢印をすべてリセット">🗑️ 全クリア</button>
+    </div>
+  </header>
+
+  <!-- メインワークスペース（画面全体マップ） -->
+  <main class="workspace">
+    <div class="map-container" id="mapContainer">
+      <!-- ズームコントロール -->
+      <div class="zoom-controls">
+        <button id="btnZoomIn" title="拡大 (+)">＋</button>
+        <div class="zoom-level" id="zoomLevelText">100%</div>
+        <button id="btnZoomOut" title="縮小 (-)">－</button>
+        <button id="btnZoomReset" title="全体を表示">全体</button>
+      </div>
+
+      <!-- 拡大しても荒れない高精度ベクターSVGマップ (基準座標系 1400 x 1250) -->
+      <svg id="fieldMapSvg" viewBox="0 0 1400 1250" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <!-- 草原グラデーション -->
+          <linearGradient id="meadowGrad" x1="0%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" stop-color="#c9b489" />
+            <stop offset="45%" stop-color="#bfa678" />
+            <stop offset="80%" stop-color="#b49b6b" />
+            <stop offset="100%" stop-color="#9e9567" />
+          </linearGradient>
+
+          <!-- 森林グラデーション -->
+          <radialGradient id="forestGrad" cx="70%" cy="35%" r="65%">
+            <stop offset="0%" stop-color="#2e4722" />
+            <stop offset="60%" stop-color="#3a562b" />
+            <stop offset="100%" stop-color="#486335" />
+          </radialGradient>
+
+          <!-- 草原の植生パッチ用パターン -->
+          <pattern id="grassTexture" width="80" height="80" patternUnits="userSpaceOnUse">
+            <circle cx="15" cy="20" r="1.5" fill="#9c8253" opacity="0.35" />
+            <circle cx="55" cy="15" r="2" fill="#8f7547" opacity="0.28" />
+            <circle cx="38" cy="52" r="1.8" fill="#a3895a" opacity="0.35" />
+            <circle cx="70" cy="65" r="1.5" fill="#8c7248" opacity="0.3" />
+            <path d="M 22 65 Q 25 60 28 65" stroke="#857845" stroke-width="1.2" fill="none" opacity="0.4"/>
+            <path d="M 60 38 Q 63 33 66 38" stroke="#857845" stroke-width="1.2" fill="none" opacity="0.4"/>
+          </pattern>
+
+          <!-- 森林の樹木テクスチャパターン -->
+          <pattern id="treePattern" width="60" height="60" patternUnits="userSpaceOnUse">
+            <circle cx="18" cy="18" r="12" fill="#2a421e" opacity="0.55" />
+            <circle cx="15" cy="15" r="9" fill="#466333" opacity="0.6" />
+            <circle cx="45" cy="24" r="14" fill="#233818" opacity="0.5" />
+            <circle cx="42" cy="21" r="10" fill="#3b572a" opacity="0.55" />
+            <circle cx="28" cy="46" r="13" fill="#29401d" opacity="0.55" />
+            <circle cx="25" cy="43" r="9" fill="#4e6b3b" opacity="0.5" />
+          </pattern>
+
+          <!-- ドロップシャドウ -->
+          <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity="0.35" />
+          </filter>
+          <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000000" flood-opacity="0.28" />
+          </filter>
+
+          <!-- 保存してあるピクトグラム画像（白背景・黒マーク）の白背景を透明化するフィルター -->
+          <filter id="removeWhiteBg" color-interpolation-filters="sRGB">
+            <feColorMatrix type="matrix" values="
+              1 0 0 0 0
+              0 1 0 0 0
+              0 0 1 0 0
+              -1.2 -1.2 -1.2 3.4 0
+            " />
+          </filter>
+
+          <!-- 矢印マーカー定義 -->
+          <marker id="arrowDeerHead" markerWidth="10" markerHeight="10" refX="7" refY="3.5" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L9,3.5 L0,7 L2,3.5 Z" fill="#e11d48" />
+          </marker>
+          <marker id="arrowActionHead" markerWidth="10" markerHeight="10" refX="7" refY="3.5" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L9,3.5 L0,7 L2,3.5 Z" fill="#2563eb" />
+          </marker>
+        </defs>
+
+        <!-- ズーム・パン対象ルートグループ -->
+        <g id="viewportGroup">
+          <!-- ==================== 1. ベース地形レイヤー（草原・斜面） ==================== -->
+          <g id="terrainLayer">
+            <!-- ベース草原背景 -->
+            <rect x="0" y="0" width="1400" height="1250" fill="url(#meadowGrad)" />
+            <rect x="0" y="0" width="1400" height="1250" fill="url(#grassTexture)" />
+
+            <!-- 左上エリアの緑がかった草原トーン -->
+            <path d="M 0,0 L 520,0 C 420,180 240,260 0,320 Z" fill="#7c8754" opacity="0.45" />
+
+            <!-- 下部・南側の緑地帯（コテージ〜ホテル周辺） -->
+            <path d="M 0,840 Q 250,860 450,980 T 980,990 L 1400,960 L 1400,1250 L 0,1250 Z" fill="#7a8856" opacity="0.55" />
+
+            <!-- ゲレンデ・草原内の自然な植生・土肌の濃淡パッチ -->
+            <path d="M 190,320 C 260,310 340,380 395,520 C 430,610 470,690 420,730 C 360,760 280,630 220,490 C 175,390 150,330 190,320 Z" fill="#8b734b" opacity="0.32" />
+            <path d="M 380,290 C 450,275 510,360 545,490 C 575,610 530,680 475,640 C 420,600 390,460 365,360 Z" fill="#856d47" opacity="0.28" />
+            <path d="M 600,370 C 690,350 790,390 805,490 C 820,590 740,680 670,640 C 600,600 550,420 600,370 Z" fill="#927951" opacity="0.28" />
+            <path d="M 730,770 C 780,750 845,785 835,840 C 825,895 750,890 715,850 C 680,810 695,785 730,770 Z" fill="#7d6843" opacity="0.38" />
+            <path d="M 480,15 C 600,10 690,50 695,140 C 700,220 590,235 520,170 C 460,115 430,25 480,15 Z" fill="#85704a" opacity="0.3" />
+            <path d="M 760,10 C 890,5 1030,25 1010,120 C 990,210 830,245 775,180 C 720,115 710,20 760,10 Z" fill="#7c6844" opacity="0.32" />
+            <path d="M 55,480 C 130,470 190,550 185,640 C 180,710 100,720 55,660 C 15,600 10,490 55,480 Z" fill="#967d54" opacity="0.25" />
+          </g>
+
+          <!-- ==================== 2. 森林・樹林帯レイヤー ==================== -->
+          <g id="forestLayer">
+            <!-- 右側（東〜北東）の大森林エリア -->
+            <path d="M 1400,20 L 1140,25 C 1070,45 1020,120 970,195 C 920,270 985,350 935,410 C 890,460 950,510 1045,540 C 1105,565 1135,660 1165,770 C 1185,840 1230,900 1280,930 C 1330,960 1365,1010 1400,1040 Z"
+                  fill="url(#forestGrad)" stroke="#263b1c" stroke-width="3" />
+            <path d="M 1400,20 L 1140,25 C 1070,45 1020,120 970,195 C 920,270 985,350 935,410 C 890,460 950,510 1045,540 C 1105,565 1135,660 1165,770 C 1185,840 1230,900 1280,930 C 1330,960 1365,1010 1400,1040 Z"
+                  fill="url(#treePattern)" />
+
+            <!-- コテージ周辺の林・防風林 -->
+            <g fill="#354f27" opacity="0.88">
+              <circle cx="235" cy="945" r="24" />
+              <circle cx="255" cy="995" r="28" />
+              <circle cx="290" cy="1030" r="22" />
+              <circle cx="385" cy="915" r="18" />
+              <circle cx="400" cy="955" r="25" />
+              <circle cx="410" cy="1005" r="27" />
+              <circle cx="395" cy="1045" r="20" />
+            </g>
+
+            <!-- 左下（南西）の樹林エリア -->
+            <path d="M 0,1130 Q 80,1080 145,1120 T 275,1185 L 310,1250 L 0,1250 Z" fill="#2c451f" />
+            <path d="M 0,1130 Q 80,1080 145,1120 T 275,1185 L 310,1250 L 0,1250 Z" fill="url(#treePattern)" />
+
+            <!-- 管理棟・駐車場周辺の植栽 -->
+            <circle cx="1015" cy="1055" r="22" fill="#365227" opacity="0.85" />
+            <circle cx="1155" cy="1065" r="20" fill="#466335" opacity="0.75" />
+          </g>
+
+          <!-- ==================== 3. 道路・小道・駐車場・舗装レイヤー ==================== -->
+          <g id="roadLayer">
+            <!-- 北西（左上）の道路 -->
+            <path d="M 0,72 L 165,5" stroke="#575951" stroke-width="10" fill="none" />
+            <path d="M 0,72 L 165,5" stroke="#9ea194" stroke-width="6" fill="none" />
+
+            <!-- 展望台から北東へ抜け、パラグライダー場へ至る散策路・作業道 -->
+            <path d="M 0,248 Q 100,230 180,218 C 235,208 280,195 340,135 C 405,70 480,25 540,5"
+                  stroke="#9c9987" stroke-width="9" fill="none" stroke-linecap="round" />
+            <path d="M 635,5 C 705,40 745,110 748,185 C 750,255 825,295 905,325"
+                  stroke="#9c9987" stroke-width="10" fill="none" stroke-linecap="round" />
+
+            <!-- 北東からパラグライダー場へ降りてくるアクセス路 -->
+            <path d="M 1105,5 C 1045,70 995,165 935,270"
+                  stroke="#94968b" stroke-width="12" fill="none" stroke-linecap="round" />
+
+            <!-- パラグライダー場の舗装・砂利広場（赤い楕円と中心・角度がきれいに一致） -->
+            <g transform="translate(935, 320) rotate(22)">
+              <ellipse cx="0" cy="0" rx="54" ry="78" fill="#9ca098" stroke="#7c8078" stroke-width="2.5" />
+            </g>
+
+            <!-- 展望台の下のロータリー・広場と小道 -->
+            <circle cx="176" cy="218" r="18" fill="none" stroke="#9c9987" stroke-width="7" />
+            <path d="M 195,225 Q 245,245 315,265" stroke="#9c9987" stroke-width="6" fill="none" />
+            <path d="M 225,210 Q 235,180 250,170" stroke="#9c9987" stroke-width="6" fill="none" />
+
+            <!-- 南西（左下）のメイン道路（コテージ横〜ホテル・駐車場へ） -->
+            <path d="M 0,855 C 110,875 170,940 245,1070 C 295,1155 340,1215 395,1250"
+                  stroke="#686b62" stroke-width="24" fill="none" stroke-linecap="round" />
+            <path d="M 0,855 C 110,875 170,940 245,1070 C 295,1155 340,1215 395,1250"
+                  stroke="#a9ada3" stroke-width="18" fill="none" stroke-linecap="round" />
+            <!-- 左下へ分岐する枝道 -->
+            <path d="M 155,955 L 0,1105" stroke="#686b62" stroke-width="16" fill="none" />
+            <path d="M 155,955 L 0,1105" stroke="#a9ada3" stroke-width="11" fill="none" />
+
+            <!-- ホテル・駐車場周辺の場内通路と東側ロータリー -->
+            <path d="M 445,1180 L 448,1080 L 580,1080" stroke="#94988e" stroke-width="10" fill="none" stroke-linejoin="round" />
+            <path d="M 445,1190 L 625,1195" stroke="#94988e" stroke-width="14" fill="none" />
+
+            <!-- 管理棟・倉庫前のループ道路 -->
+            <path d="M 1055,1095 C 1105,1095 1135,1125 1190,1105 C 1245,1085 1275,1025 1255,975 C 1235,930 1165,940 1140,985"
+                  stroke="#8f9489" stroke-width="18" fill="none" stroke-linecap="round" />
+            <ellipse cx="1165" cy="1055" rx="45" ry="30" fill="none" stroke="#8f9489" stroke-width="14" />
+
+            <!-- 駐車場エリア（整った滑らかな形状と枠線が完全一致） -->
+            <g id="parkingArea">
+              <path d="M 655,1195 C 710,1135 845,1095 985,1095 C 1065,1095 1105,1135 1105,1182 C 1105,1222 1065,1240 995,1240 L 690,1240 C 655,1240 638,1215 655,1195 Z"
+                    fill="#9fa39a" stroke="#6e726b" stroke-width="10" stroke-linejoin="round" />
+              <!-- 整列した駐車区画ライン -->
+              <g stroke="#e2e8f0" stroke-width="2.5" opacity="0.8">
+                <line x1="735" y1="1152" x2="745" y2="1182" />
+                <line x1="765" y1="1143" x2="775" y2="1173" />
+                <line x1="795" y1="1135" x2="805" y2="1165" />
+                <line x1="825" y1="1128" x2="835" y2="1158" />
+                <line x1="855" y1="1122" x2="865" y2="1152" />
+                <line x1="885" y1="1117" x2="895" y2="1147" />
+                <line x1="915" y1="1113" x2="925" y2="1143" />
+                <line x1="945" y1="1111" x2="955" y2="1141" />
+                <line x1="975" y1="1110" x2="985" y2="1140" />
+              </g>
+              <text x="890" y="1202" class="map-label place-label" text-anchor="middle">駐車場</text>
+            </g>
+
+            <!-- 小さな付属設備（コート・小建屋） -->
+            <rect x="478" y="1085" width="28" height="58" rx="3" fill="#3a8c5c" stroke="#c2cfc6" stroke-width="2" opacity="0.85" />
+            <rect x="905" y="1040" width="24" height="22" rx="2" fill="#8b9186" stroke="#5f635b" stroke-width="1.5" transform="rotate(-20 917 1051)" />
+          </g>
+
+          <!-- ==================== 4. リフト線・水道管ラインレイヤー ==================== -->
+          <g id="linesLayer">
+            <!-- 稼働リフト線（黒太線：リフト降り場 ⇔ リフト乗り場） -->
+            <g class="infra-line">
+              <line x1="212" y1="316" x2="523" y2="954" stroke="#000000" stroke-width="16" stroke-linecap="round" opacity="0.18" />
+              <line x1="212" y1="316" x2="523" y2="954" stroke="#111111" stroke-width="12" stroke-linecap="round" />
+              <!-- リフト支柱ドット -->
+              <circle cx="264" cy="422" r="4.5" fill="#ffffff" stroke="#111" stroke-width="2" />
+              <circle cx="316" cy="529" r="4.5" fill="#ffffff" stroke="#111" stroke-width="2" />
+              <circle cx="368" cy="635" r="4.5" fill="#ffffff" stroke="#111" stroke-width="2" />
+              <circle cx="419" cy="741" r="4.5" fill="#ffffff" stroke="#111" stroke-width="2" />
+              <circle cx="471" cy="848" r="4.5" fill="#ffffff" stroke="#111" stroke-width="2" />
+            </g>
+
+            <!-- 旧リフト線（グレー太線：旧リフト降り場 ⇔ 旧リフト乗り場） -->
+            <g class="infra-line">
+              <line x1="553" y1="296" x2="725" y2="942" stroke="#000000" stroke-width="16" stroke-linecap="round" opacity="0.15" />
+              <line x1="553" y1="296" x2="725" y2="942" stroke="#767676" stroke-width="12" stroke-linecap="round" />
+              <!-- 旧支柱ドット -->
+              <circle cx="587" cy="425" r="4" fill="#d4d4d4" stroke="#555" stroke-width="1.5" />
+              <circle cx="622" cy="554" r="4" fill="#d4d4d4" stroke="#555" stroke-width="1.5" />
+              <circle cx="656" cy="684" r="4" fill="#d4d4d4" stroke="#555" stroke-width="1.5" />
+              <circle cx="691" cy="813" r="4" fill="#d4d4d4" stroke="#555" stroke-width="1.5" />
+            </g>
+
+            <!-- 水道ライン（グレー太線：水道 ⇔ 南側斜面下） -->
+            <g class="infra-line">
+              <line x1="968" y1="730" x2="938" y2="885" stroke="#767676" stroke-width="12" stroke-linecap="round" />
+            </g>
+          </g>
+
+          <!-- ==================== 5. ランドマーク・施設レイヤー（きれいな円・楕円＋保存してある画像マーク） ==================== -->
+          <g id="facilitiesLayer">
+            <!-- 1. 展望台 (展望台.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="250" cy="175" r="34" class="facility-shape" />
+              <image class="place-detail-icon" href="展望台.jpg" x="220" y="145" width="60" height="60" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="250" y="128" class="map-label place-label" text-anchor="middle">展望台</text>
+            </g>
+
+            <!-- 2. 石碑 (石碑.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="319" cy="268" r="28" class="facility-shape" />
+              <image class="place-detail-icon" href="石碑.jpg" x="295" y="244" width="48" height="48" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="319" y="228" class="map-label place-label" text-anchor="middle">石碑</text>
+            </g>
+
+            <!-- 3. リフト降り場 (リフト降り場.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="212" cy="316" r="32" class="facility-shape" />
+              <image class="place-detail-icon" href="リフト降り場.jpg" x="184" y="288" width="56" height="56" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="252" y="352" class="map-label place-label" text-anchor="start">リフト降り場</text>
+            </g>
+
+            <!-- 4. 旧リフト降り場 (リフト降り場.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="553" cy="296" r="32" class="facility-shape" />
+              <image class="place-detail-icon" href="リフト降り場.jpg" x="525" y="268" width="56" height="56" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="565" y="252" class="map-label place-label" text-anchor="middle">旧リフト降り場</text>
+            </g>
+
+            <!-- 5. パラグライダー (パラグライダー.jpg) ※灰色の広場楕円と中心・角度が完全一致 -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <g transform="translate(935, 320) rotate(22)">
+                <ellipse cx="0" cy="0" rx="46" ry="70" class="facility-shape" />
+              </g>
+              <image class="place-detail-icon" href="パラグライダー.jpg" x="887" y="272" width="96" height="96" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="895" y="238" class="map-label place-label" text-anchor="middle">パラグライダー</text>
+            </g>
+
+            <!-- 6. 水道 (蛇口.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="968" cy="730" r="32" class="facility-shape" />
+              <image class="place-detail-icon" href="蛇口.jpg" x="940" y="702" width="56" height="56" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="968" y="686" class="map-label place-label" text-anchor="middle">水道</text>
+            </g>
+
+            <!-- 7. コテージ (コテージ.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <ellipse cx="314" cy="962" rx="68" ry="54" class="facility-shape" />
+              <image class="place-detail-icon" href="コテージ.jpg" x="262" y="910" width="104" height="104" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="314" y="894" class="map-label place-label" text-anchor="middle">コテージ</text>
+            </g>
+
+            <!-- 8. リフト乗り場 (リフト乗り場.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="523" cy="954" r="32" class="facility-shape" />
+              <image class="place-detail-icon" href="リフト乗り場.jpg" x="495" y="926" width="56" height="56" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="555" y="1012" class="map-label place-label" text-anchor="middle">リフト乗り場</text>
+            </g>
+
+            <!-- 9. 旧リフト乗り場 (リフト乗り場.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <circle cx="725" cy="942" r="32" class="facility-shape" />
+              <image class="place-detail-icon" href="リフト乗り場.jpg" x="697" y="914" width="56" height="56" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="770" y="1000" class="map-label place-label" text-anchor="middle">旧リフト乗り場</text>
+            </g>
+
+            <!-- 10. 管理棟 (管理棟.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <ellipse cx="1078" cy="1048" rx="48" ry="38" class="facility-shape" />
+              <image class="place-detail-icon" href="管理棟.jpg" x="1038" y="1008" width="80" height="80" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="1078" y="996" class="map-label place-label" text-anchor="middle">管理棟</text>
+            </g>
+
+            <!-- 11. 倉庫 (倉庫.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <ellipse cx="1194" cy="944" rx="44" ry="38" class="facility-shape" />
+              <image class="place-detail-icon" href="倉庫.jpg" x="1156" y="906" width="76" height="76" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="1220" y="1006" class="map-label place-label" text-anchor="middle">倉庫</text>
+            </g>
+
+            <!-- 12. ホテル (ホテル.jpg) -->
+            <g class="facility-node" filter="url(#softShadow)">
+              <ellipse cx="645" cy="1205" rx="64" ry="42" class="facility-shape" />
+              <image class="place-detail-icon" href="ホテル.jpg" x="595" y="1161" width="100" height="88" filter="url(#removeWhiteBg)" preserveAspectRatio="xMidYMid meet" />
+              <text x="645" y="1150" class="map-label place-label" text-anchor="middle">ホテル</text>
+            </g>
+          </g>
+
+          <!-- ==================== 6. ホワイトボード描画レイヤー（ゾーン・矢印・ピン・メモ） ==================== -->
+          <g id="whiteboardZonesLayer"></g>
+          <g id="whiteboardArrowsLayer"></g>
+          <g id="whiteboardPinsLayer"></g>
+          <g id="interactionPreviewLayer" pointer-events="none"></g>
+        </g>
+      </svg>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
